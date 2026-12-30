@@ -1,0 +1,52 @@
+# Axovate Technologies - Backend Security Configuration
+
+# Prevent directory listing
+Options -Indexes
+
+# Protect configuration files
+<FilesMatch "\.(env|log|ini|conf)$">
+    Order Allow,Deny
+    Deny from all
+</FilesMatch>
+
+# Protect includes directory
+<FilesMatch "^includes/">
+    Order Allow,Deny
+    Deny from all
+</FilesMatch>
+
+# Protect logs directory
+<FilesMatch "^logs/">
+    Order Allow,Deny
+    Deny from all
+</FilesMatch>
+
+# Prevent PHP execution in upload directory
+<Directory "storage/uploads">
+    <FilesMatch "\.php$">
+        Order Allow,Deny
+        Deny from all
+    </FilesMatch>
+    <FilesMatch "\.phtml$">
+        Order Allow,Deny
+        Deny from all
+    </FilesMatch>
+</Directory>
+
+# Enable CORS and security headers
+<IfModule mod_headers.c>
+    Header set X-Content-Type-Options "nosniff"
+    Header set X-Frame-Options "SAMEORIGIN"
+    Header set X-XSS-Protection "1; mode=block"
+    Header set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
+# Rewrite rules for clean URLs (optional, currently using direct file paths)
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteBase /
+
+    # Redirect HTTP to HTTPS in production
+    # RewriteCond %{HTTPS} off
+    # RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+</IfModule>

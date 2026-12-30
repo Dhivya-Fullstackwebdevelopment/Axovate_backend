@@ -23,7 +23,6 @@ try {
     $db = Database::getInstance();
     $db->beginTransaction();
 
-    // Validate input
     $validator = new Validator($_POST);
     $validator
         ->required('name', 'Full name')
@@ -43,8 +42,8 @@ try {
     }
 
     $data = $validator->getSanitized();
+    $company = trim($_POST['company'] ?? '');
 
-    // Insert contact enquiry
     $stmt = $db->prepare("
         INSERT INTO contact_enquiries (name, company_name, email, phone, subject, message)
         VALUES (:name, :company_name, :email, :phone, :subject, :message)
@@ -52,7 +51,7 @@ try {
 
     $stmt->execute([
         ':name' => $data['name'],
-        ':company_name' => $data['company_name'] ?? null,
+        ':company_name' => $company !== '' ? $company : null,
         ':email' => $data['email'],
         ':phone' => $data['phone'],
         ':subject' => $data['subject'],
@@ -99,7 +98,7 @@ try {
         'has_attachment' => $fileData !== null
     ]);
 
-} catch (PDOException $e) {
+} catch (Throwable $e) {
     if (isset($db) && $db->inTransaction()) {
         $db->rollBack();
     }

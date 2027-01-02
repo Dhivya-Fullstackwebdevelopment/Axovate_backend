@@ -18,6 +18,12 @@ class FileUpload {
         'sh', 'bash', 'php', 'asp', 'aspx', 'jsp', 'iso', 'war'
     ];
 
+    // Gerber, drill and job files
+    private const GERBER_EXTENSIONS = [
+        'gbr', 'ger', 'gtl', 'gbl', 'gtm', 'gto', 'gtp', 'gbs', 'gts', 'gbo',
+        'gbp', 'gko', 'gm1', 'gm2', 'drl', 'xln', 'gbrjob'
+    ];
+
     public function __construct() {
         $this->config = $this->loadConfig();
     }
@@ -31,9 +37,7 @@ class FileUpload {
             'max_size' => 10 * 1024 * 1024, // 10MB default
             'upload_dir' => __DIR__ . '/../storage/uploads/',
             'allowed_docs' => ['pdf', 'xls', 'xlsx', 'csv', 'zip', 'txt'],
-            'allowed_pcb' => ['pdf', 'xls', 'xlsx', 'csv', 'zip', 'gbr', 'gtl', 'gbl',
-                           'gtm', 'gto', 'gtp', 'gbs', 'gts', 'gbo', 'gm1', 'gm2',
-                           'drl', 'txt', 'xml'],
+            'allowed_pcb' => ['pdf', 'xls', 'xlsx', 'csv', 'zip', 'txt', 'xml'],
         ];
 
         if (file_exists($envFile)) {
@@ -41,11 +45,12 @@ class FileUpload {
             foreach ($lines as $line) {
                 if (str_starts_with($line, '#') || !str_contains($line, '=')) continue;
                 [$key, $value] = explode('=', $line, 2);
-                $key = strtoupper($key);
+                $key = strtoupper(trim($key));
+                $value = trim($value);
                 if ($key === 'MAX_UPLOAD_SIZE') {
                     $config['max_size'] = (int)$value;
                 } elseif ($key === 'UPLOAD_DIR') {
-                    $config['upload_dir'] = realpath(__DIR__ . '/../') . '/' . trim($value, './');
+                    $config['upload_dir'] = realpath(__DIR__ . '/../') . '/' . trim($value, './') . '/';
                 } elseif ($key === 'ALLOWED_DOCUMENTS') {
                     $config['allowed_docs'] = array_map('trim', explode(',', $value));
                 } elseif ($key === 'ALLOWED_PCB') {
@@ -53,6 +58,11 @@ class FileUpload {
                 }
             }
         }
+
+        // PCB uploads always accept Gerber/drill files
+        $config['allowed_pcb'] = array_values(array_unique(
+            array_merge($config['allowed_pcb'], self::GERBER_EXTENSIONS)
+        ));
 
         // Ensure upload directory exists
         if (!is_dir($config['upload_dir'])) {
@@ -101,9 +111,8 @@ class FileUpload {
         // Validate MIME type using Fileinfo
         $finfo = new finfo(FILEINFO_MIME_TYPE);
         $mimeType = $finfo->file($file['tmp_name']);
-        $allowedMimes = $this->getAllowedMimes($extension);
 
-        if (!in_array($mimeType, $allowedMimes, true)) {
+        if (!$this->isValidMime($extension, $mimeType)) {
             $this->errors[$fileInputName] = "File content does not match its extension.";
             return null;
         }
@@ -138,6 +147,18 @@ class FileUpload {
     }
 
     /**
+     * Check that the detected MIME type suits the extension
+     */
+    private function isValidMime(string $extension, string $mimeType): bool {
+        if (in_array($extension, self::GERBER_EXTENSIONS, true)) {
+            // Gerber/drill files are text, and detection varies between servers
+            return str_starts_with($mimeType, 'text/') || in_array($mimeType,
+                ['application/octet-stream', 'application/json', 'application/vnd.gerber'], true);
+        }
+        return in_array($mimeType, $this->getAllowedMimes($extension), true);
+    }
+
+    /**
      * Validate ZIP contents
      */
     private function validateZipContents(string $tmpPath, string $type): ?string {
@@ -146,7 +167,10 @@ class FileUpload {
             return 'The file is not a valid ZIP archive.';
         }
 
-        $allowedZipExts = $type === 'pcb' ? $this->config['allowed_pcb'] : $this->config['allowed_docs'];
+        // Component (docs) ZIPs may also contain Gerber/drill files
+        $allowedZipExts = $type === 'pcb'
+            ? $this->config['allowed_pcb']
+            : array_diff(array_merge($this->config['allowed_docs'], $this->config['allowed_pcb']), ['zip']);
         $badFiles = [];
 
         for ($i = 0; $i < $zip->numFiles; $i++) {
@@ -187,13 +211,10 @@ class FileUpload {
         $mimeMap = [
             'pdf' => ['application/pdf'],
             'zip' => ['application/zip', 'application/x-zip-compressed'],
-            'xls' => ['application/vnd.ms-excel', 'application/excel'],
-            'xlsx' => ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
-            'csv' => ['text/csv', 'text/plain', 'application/vnd.ms-excel'],
+            'xls' => ['application/vnd.ms-excel', 'application/excel', 'application/vnd.ms-office', 'application/CDFV2'],
+            'xlsx' => ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/zip'],
+            'csv' => ['text/csv', 'text/plain', 'application/csv', 'application/vnd.ms-excel'],
             'txt' => ['text/plain'],
-            'gbr' => ['text/plain', 'application/octet-stream'],
-            'gtl' => ['text/plain', 'application/octet-stream'],
-            'gbl' => ['text/plain', 'application/octet-stream'],
             'xml' => ['text/xml', 'application/xml'],
         ];
         return $mimeMap[$extension] ?? ['application/octet-stream'];
